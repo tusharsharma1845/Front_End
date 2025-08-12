@@ -13,7 +13,7 @@ const Button: React.FC<ButtonProps> = ({
   size = 'md',
   loading = false,
   children,
-  className = '',
+  className = '', 
   disabled,
   ...props
 }) => {

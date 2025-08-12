@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Calendar } from 'lucide-react';
-import { Task, DUMMY_PROJECTS } from '../../data/dummyData';
+import { Task } from '../../data/dummyData';
 import Button from '../../components/UI/Button';
 import Input from '../../components/UI/Input';
 import Select from '../../components/UI/Select';
@@ -16,11 +16,25 @@ export interface UpdateTaskModalProps {
 const UpdateTaskModal: React.FC<UpdateTaskModalProps> = ({ task, onClose, onTaskUpdated }) => {
   const { user } = useAuth();
   const { showToast } = useToast();
-  const [formData, setFormData] = useState({ ...task });
+  const [formData, setFormData] = useState({
+    title: task.title,
+    description: task.description,
+    priority: task.priority,
+    startDate: task.createdAt,
+    dueDate: task.dueDate,
+    status: task.status
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
-    setFormData({ ...task });
+    setFormData({
+      title: task.title,
+      description: task.description,
+      priority: task.priority,
+      startDate: task.createdAt,
+      dueDate: task.dueDate,
+      status: task.status
+    });
   }, [task]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
@@ -43,8 +57,11 @@ const UpdateTaskModal: React.FC<UpdateTaskModalProps> = ({ task, onClose, onTask
     const newErrors: Record<string, string> = {};
     if (!formData.title.trim()) newErrors.title = 'Title is required';
     if (!formData.description.trim()) newErrors.description = 'Description is required';
-    if (!formData.projectId) newErrors.projectId = 'Project is required';
+    if (!formData.startDate) newErrors.startDate = 'Start date is required';
     if (!formData.dueDate) newErrors.dueDate = 'Due date is required';
+    if (formData.startDate && formData.dueDate && formData.startDate > formData.dueDate) {
+      newErrors.dueDate = 'Due date must be after start date';
+    }
 
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
@@ -53,9 +70,15 @@ const UpdateTaskModal: React.FC<UpdateTaskModalProps> = ({ task, onClose, onTask
     }
 
     const updatedTask: Task = {
-      ...formData,
+      ...task,
+      title: formData.title,
+      description: formData.description,
       priority: formData.priority as 'low' | 'medium' | 'high',
-      status: formData.status as 'todo' | 'in-progress' | 'completed'
+      status: formData.status as 'todo' | 'in-progress' | 'completed',
+      createdAt: formData.startDate,
+      dueDate: formData.dueDate,
+      projectId: '', // Set to empty string as project is removed
+      assignedTo: user?.id || '' // Set to current user as assignedTo is removed
     };
 
     onTaskUpdated(updatedTask);
@@ -63,18 +86,10 @@ const UpdateTaskModal: React.FC<UpdateTaskModalProps> = ({ task, onClose, onTask
     onClose();
   };
 
-  const projectOptions = [
-    { value: '', label: 'Select a project' },
-    ...DUMMY_PROJECTS.map(project => ({
-      value: project.id,
-      label: project.name
-    }))
-  ];
-
   const priorityOptions = [
-    { value: 'low', label: 'Low' },
-    { value: 'medium', label: 'Medium' },
-    { value: 'high', label: 'High' }
+    { value: 'low', label: 'Low Priority' },
+    { value: 'medium', label: 'Medium Priority' },
+    { value: 'high', label: 'High Priority' }
   ];
 
   const statusOptions = [
@@ -83,25 +98,20 @@ const UpdateTaskModal: React.FC<UpdateTaskModalProps> = ({ task, onClose, onTask
     { value: 'completed', label: 'Completed' }
   ];
 
-  const assigneeOptions = [
-    { value: '1', label: 'John Manager' },
-    { value: '2', label: 'Jane Employee' }
-  ];
-
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700">
+      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-700">
           <h2 className="text-xl font-semibold text-gray-900 dark:text-white">Update Task</h2>
           <button
             onClick={onClose}
             className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
           >
-            <X className="w-5 h-5" />
+            <X className="w-6 h-6" />
           </button>
         </div>
 
-        <div className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <Input
             label="Task Title"
             name="title"
@@ -130,45 +140,24 @@ const UpdateTaskModal: React.FC<UpdateTaskModalProps> = ({ task, onClose, onTask
           </div>
 
           <Select
-            label="Project"
-            name="projectId"
-            value={formData.projectId}
+            label="Priority"
+            name="priority"
+            value={formData.priority}
             onChange={handleChange}
-            options={projectOptions}
-            error={errors.projectId}
+            options={priorityOptions}
             className="w-full"
           />
 
-          {user?.role === 'manager' && (
-            <Select
-              label="Assign To"
-              name="assignedTo"
-              value={formData.assignedTo}
-              onChange={handleChange}
-              options={assigneeOptions}
-              className="w-full"
-            />
-          )}
-
-          <div className="grid grid-cols-2 gap-4">
-            <Select
-              label="Priority"
-              name="priority"
-              value={formData.priority}
-              onChange={handleChange}
-              options={priorityOptions}
-              className="w-full"
-            />
-
-            <Select
-              label="Status"
-              name="status"
-              value={formData.status}
-              onChange={handleChange}
-              options={statusOptions}
-              className="w-full"
-            />
-          </div>
+          <Input
+            label="Start Date"
+            type="date"
+            name="startDate"
+            value={formData.startDate}
+            onChange={handleChange}
+            icon={<Calendar className="w-4 h-4 text-gray-400" />}
+            error={errors.startDate}
+            className="w-full"
+          />
 
           <Input
             label="Due Date"
@@ -178,6 +167,15 @@ const UpdateTaskModal: React.FC<UpdateTaskModalProps> = ({ task, onClose, onTask
             onChange={handleChange}
             icon={<Calendar className="w-4 h-4 text-gray-400" />}
             error={errors.dueDate}
+            className="w-full"
+          />
+
+          <Select
+            label="Status"
+            name="status"
+            value={formData.status}
+            onChange={handleChange}
+            options={statusOptions}
             className="w-full"
           />
 
@@ -193,13 +191,12 @@ const UpdateTaskModal: React.FC<UpdateTaskModalProps> = ({ task, onClose, onTask
             <Button
               type="submit"
               variant="primary"
-              onClick={handleSubmit}
               className="flex-1"
             >
               Update Task
             </Button>
           </div>
-        </div>
+        </form>
       </div>
     </div>
   );

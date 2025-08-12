@@ -1,13 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import {
-  Plus,
-  Filter,
-  Search,
-  Play,
-  Pause,
-  Clock,
-  Calendar,
-} from 'lucide-react';
+import { Plus, Search, Calendar } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useToast } from '../../contexts/ToastContext';
 import { DUMMY_TASKS, DUMMY_PROJECTS, Task } from '../../data/dummyData';
@@ -17,17 +9,20 @@ import Input from '../../components/UI/Input';
 import Select from '../../components/UI/Select';
 import CreateTaskModal from './CreateTaskModal';
 import UpdateTaskModal from './UpdateTaskModal';
+import HoursWorkedModal from './HoursWorkedModal';
 
 const TasksPage: React.FC = () => {
   const { user } = useAuth();
   const { showToast } = useToast();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+  const [showHoursModal, setShowHoursModal] = useState<Task | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [projectFilter, setProjectFilter] = useState('all');
-  const [sortBy, setSortBy] = useState('dueDate');
+  const [sortBy, setSortBy] = useState('status');
   const [tasks, setTasks] = useState(DUMMY_TASKS);
+  const [activeTab, setActiveTab] = useState<'myTasks' | 'teamTasks'>('myTasks');
 
   const userTasks = useMemo(() => {
     return user?.role === 'manager'
@@ -35,8 +30,24 @@ const TasksPage: React.FC = () => {
       : tasks.filter((t) => t.assignedTo === user?.id);
   }, [tasks, user]);
 
+  const teamTasks = useMemo(() => {
+    if (user?.role === 'manager') {
+      return tasks.filter((t) => t.assignedTo !== user?.id);
+    }
+    const userProjectIds = new Set(
+      tasks
+        .filter((t) => t.assignedTo === user?.id)
+        .map((t) => t.projectId)
+    );
+    return tasks.filter(
+      (t) => userProjectIds.has(t.projectId) && t.assignedTo !== user?.id
+    );
+  }, [tasks, user]);
+
   const filteredTasks = useMemo(() => {
-    let filtered = userTasks.filter((task) => {
+    const taskSource = activeTab === 'myTasks' ? userTasks : teamTasks;
+
+    let filtered = taskSource.filter((task) => {
       const matchesSearch =
         task.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
         task.description.toLowerCase().includes(searchTerm.toLowerCase());
@@ -53,84 +64,80 @@ const TasksPage: React.FC = () => {
         const priorityOrder = { high: 3, medium: 2, low: 1 };
         return priorityOrder[b.priority] - priorityOrder[a.priority];
       }
+      if (sortBy === 'status') {
+        const statusOrder = { 'todo': 1, 'in-progress': 2, 'completed': 3 };
+        return statusOrder[a.status] - statusOrder[b.status];
+      }
       return 0;
     });
 
     return filtered;
-  }, [userTasks, searchTerm, statusFilter, projectFilter, sortBy]);
+  }, [userTasks, teamTasks, activeTab, searchTerm, statusFilter, projectFilter, sortBy]);
 
-  const handleTimerToggle = (taskId: string) => {
+  const handleStatusChange = (taskId: string, newStatus: Task['status']) => {
+    const taskToUpdate = tasks.find((task) => task.id === taskId);
+    if (!taskToUpdate) return;
+
+    const currentStatus = taskToUpdate.status;
+
+    if (currentStatus === 'completed' && newStatus !== 'completed') {
+      showToast('error', 'Invalid change', 'Cannot revert a completed task.');
+      return;
+    }
+
+    if (currentStatus === 'todo' && newStatus === 'completed') {
+      showToast('error', 'Invalid change', 'Task must be in progress before completing.');
+      return;
+    }
+
+    if (newStatus === 'completed') {
+      setShowHoursModal(taskToUpdate);
+    } else {
+      setTasks((prev) =>
+        prev.map((task) =>
+          task.id === taskId ? { ...task, status: newStatus } : task
+        )
+      );
+      showToast('success', 'Status updated', `Task status changed to ${newStatus}`);
+    }
+  };
+
+  const handleHoursSubmit = (taskId: string, hours: number) => {
     setTasks((prev) =>
-      prev.map((task) => {
-        if (task.id === taskId) {
-          if (task.isRunning) {
-            const now = Date.now();
-            const minutesElapsed = task.lastStartTime
-              ? Math.floor((now - task.lastStartTime) / 60000)
-              : 0;
-            showToast('info', 'Timer stopped', `Added ${minutesElapsed} minutes`);
-            return {
-              ...task,
-              isRunning: false,
-              timeSpent: task.timeSpent + minutesElapsed,
-              lastStartTime: undefined,
-            };
-          } else {
-            showToast('success', 'Timer started', 'Task timer running');
-            return {
-              ...task,
-              isRunning: true,
-              lastStartTime: Date.now(),
-            };
-          }
-        }
-        return task;
-      })
+      prev.map((task) =>
+        task.id === taskId ? { ...task, status: 'completed', timeSpent: hours } : task
+      )
     );
-  };
-
-  const handleDeleteTask = (taskId: string) => {
-    setTasks((prev) => prev.filter((task) => task.id !== taskId));
-    showToast('success', 'Task deleted', 'Task has been removed successfully');
-  };
-
-  const formatTime = (mins: number) => {
-    const h = Math.floor(mins / 60);
-    const m = mins % 60;
-    return `${h}h ${m}m`;
+    showToast('success', 'Task completed', `Task marked as completed with ${hours} hours worked`);
+    setShowHoursModal(null);
   };
 
   const getPriorityColor = (priority: string) => {
-    switch (priority) {
-      case 'high':
-        return 'text-red-600 bg-red-100 dark:bg-red-900/50 dark:text-red-300';
-      case 'medium':
-        return 'text-yellow-600 bg-yellow-100 dark:bg-yellow-900/50 dark:text-yellow-300';
-      case 'low':
-        return 'text-green-600 bg-green-100 dark:bg-green-900/50 dark:text-green-300';
-      default:
-        return 'text-gray-600 bg-gray-100 dark:bg-gray-700/50 dark:text-gray-300';
-    }
+    return 'text-black bg-gray-200 dark:bg-gray-800 dark:text-white';
   };
 
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'todo':
-        return 'text-gray-600 bg-gray-100 dark:bg-gray-700/50 dark:text-gray-300';
+        return 'bg-blue-200 text-blue-800 dark:bg-blue-900 dark:text-blue-200';
       case 'in-progress':
-        return 'text-blue-600 bg-blue-100 dark:bg-blue-900/50 dark:text-blue-300';
+        return 'bg-yellow-200 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200';
       case 'completed':
-        return 'text-green-600 bg-green-100 dark:bg-green-900/50 dark:text-green-300';
+        return 'bg-green-200 text-green-800 dark:bg-green-900 dark:text-green-200';
       default:
-        return '';
+        return 'bg-gray-200 text-gray-800 dark:bg-gray-800 dark:text-gray-200';
     }
   };
 
   const statusOptions = [
-    { value: 'all', label: 'All Status' },
     { value: 'todo', label: 'To Do' },
     { value: 'in-progress', label: 'In Progress' },
     { value: 'completed', label: 'Completed' },
+  ];
+
+  const filterStatusOptions = [
+    { value: 'all', label: 'All Status' },
+    ...statusOptions
   ];
 
   const projectOptions = [
@@ -139,6 +146,7 @@ const TasksPage: React.FC = () => {
   ];
 
   const sortOptions = [
+    { value: 'status', label: 'Status' },
     { value: 'dueDate', label: 'Due Date' },
     { value: 'priority', label: 'Priority' },
   ];
@@ -152,9 +160,35 @@ const TasksPage: React.FC = () => {
             Manage and track your tasks efficiently
           </p>
         </div>
-        <Button variant="primary" onClick={() => setShowCreateModal(true)} className="flex items-center">
+        <Button
+          onClick={() => setShowCreateModal(true)}
+          className="flex items-center bg-black text-white px-4 py-2 rounded"
+        >
           <Plus className="w-4 h-4 mr-2" />
           Create Task
+        </Button>
+      </div>
+
+      <div className="flex flex-col sm:flex-row gap-2 w-full">
+        <Button
+          onClick={() => setActiveTab('myTasks')}
+          className={`text-sm flex-1 ${
+            activeTab === 'myTasks'
+              ? 'bg-black text-white'
+              : 'bg-white text-black border border-black'
+          }`}
+        >
+          My Tasks
+        </Button>
+        <Button
+          onClick={() => setActiveTab('teamTasks')}
+          className={`text-sm flex-1 ${
+            activeTab === 'teamTasks'
+              ? 'bg-black text-white'
+              : 'bg-white text-black border border-black'
+          }`}
+        >
+          My Team Tasks
         </Button>
       </div>
 
@@ -167,7 +201,7 @@ const TasksPage: React.FC = () => {
             icon={<Search className="w-4 h-4 text-gray-400" />}
             className="w-full"
           />
-          <Select options={statusOptions} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} />
+          <Select options={filterStatusOptions} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} />
           <Select options={projectOptions} value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} />
           <Select options={sortOptions} value={sortBy} onChange={(e) => setSortBy(e.target.value)} />
         </div>
@@ -198,56 +232,23 @@ const TasksPage: React.FC = () => {
                       Due: {new Date(task.dueDate).toLocaleDateString()}
                     </span>
                     <span>Project: {project?.name}</span>
-                    <span className="flex items-center">
-                      <Clock className="w-3 h-3 mr-1" />
-                      {formatTime(task.timeSpent)}
-                    </span>
                   </div>
                 </div>
 
                 <div className="flex flex-row sm:flex-col items-center sm:items-end gap-2 w-full sm:w-auto">
+                  <Select
+                    options={statusOptions}
+                    value={task.status}
+                    onChange={(e) => handleStatusChange(task.id, e.target.value as Task['status'])}
+                    className="w-full sm:w-32"
+                  />
                   <Button
                     size="sm"
-                    variant={task.isRunning ? 'danger' : 'secondary'}
-                    onClick={() => handleTimerToggle(task.id)}
-                    className="flex items-center w-full sm:w-auto"
-                  >
-                    {task.isRunning ? (
-                      <>
-                        <Pause className="w-3 h-3 mr-1" />
-                        Pause
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-3 h-3 mr-1" />
-                        Start
-                      </>
-                    )}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
                     onClick={() => setSelectedTask(task)}
-                    className="flex items-center w-full sm:w-auto"
+                    className="flex items-center w-full sm:w-auto bg-black text-white"
                   >
                     🔄 Update
                   </Button>
-                  {user?.role === 'manager' && (
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      onClick={() => handleDeleteTask(task.id)}
-                      className="flex items-center w-full sm:w-auto"
-                    >
-                      🗑️ Delete
-                    </Button>
-                  )}
-                  {task.isRunning && (
-                    <div className="flex items-center text-xs text-green-600 dark:text-green-400">
-                      <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse mr-1" />
-                      Running
-                    </div>
-                  )}
                 </div>
               </div>
             </Card>
@@ -259,7 +260,7 @@ const TasksPage: React.FC = () => {
         <Card className="p-6 text-center">
           <div className="py-12">
             <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
-              <Clock className="w-8 h-8 text-gray-400" />
+              <Calendar className="w-8 h-8 text-gray-400" />
             </div>
             <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-2">No tasks found</h3>
             <p className="text-gray-500 dark:text-gray-400 mb-4 text-sm">
@@ -267,7 +268,10 @@ const TasksPage: React.FC = () => {
                 ? 'Try adjusting your filters or sorting to see more tasks.'
                 : 'Get started by creating your first task.'}
             </p>
-            <Button variant="primary" onClick={() => setShowCreateModal(true)}>
+            <Button
+              onClick={() => setShowCreateModal(true)}
+              className="bg-black text-white px-4 py-2 rounded"
+            >
               Create Task
             </Button>
           </div>
@@ -296,6 +300,14 @@ const TasksPage: React.FC = () => {
             );
             showToast('success', 'Task updated', 'Changes saved successfully');
           }}
+        />
+      )}
+
+      {showHoursModal && (
+        <HoursWorkedModal
+          task={showHoursModal}
+          onClose={() => setShowHoursModal(null)}
+          onHoursSubmit={(hours) => handleHoursSubmit(showHoursModal.id, hours)}
         />
       )}
     </div>

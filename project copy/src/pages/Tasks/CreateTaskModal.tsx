@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { X, Calendar, User, Flag } from 'lucide-react';
+import { X, Calendar } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { DUMMY_PROJECTS, Task } from '../../data/dummyData';
+import { Task } from '../../data/dummyData';
 import Button from '../../components/UI/Button';
 import Input from '../../components/UI/Input';
 import Select from '../../components/UI/Select';
@@ -16,9 +16,8 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({ onClose, onTaskCreate
   const [formData, setFormData] = useState({
     title: '',
     description: '',
-    projectId: '',
-    assignedTo: user?.id || '',
     priority: 'medium',
+    startDate: '',
     dueDate: ''
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -30,8 +29,11 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({ onClose, onTaskCreate
     const newErrors: Record<string, string> = {};
     if (!formData.title.trim()) newErrors.title = 'Title is required';
     if (!formData.description.trim()) newErrors.description = 'Description is required';
-    if (!formData.projectId) newErrors.projectId = 'Project is required';
+    if (!formData.startDate) newErrors.startDate = 'Start date is required';
     if (!formData.dueDate) newErrors.dueDate = 'Due date is required';
+    if (formData.startDate && formData.dueDate && formData.startDate > formData.dueDate) {
+      newErrors.dueDate = 'Due date must be after start date';
+    }
 
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
@@ -43,11 +45,11 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({ onClose, onTaskCreate
       id: Date.now().toString(),
       title: formData.title,
       description: formData.description,
-      projectId: formData.projectId,
-      assignedTo: formData.assignedTo,
+      projectId: '', // Set to empty string as project is removed
+      assignedTo: user?.id || '',
       status: 'todo',
       priority: formData.priority as 'low' | 'medium' | 'high',
-      createdAt: new Date().toISOString().split('T')[0],
+      createdAt: formData.startDate,
       dueDate: formData.dueDate,
       timeSpent: 0,
       isRunning: false
@@ -71,28 +73,15 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({ onClose, onTaskCreate
     }
   };
 
-  const projectOptions = [
-    { value: '', label: 'Select a project' },
-    ...DUMMY_PROJECTS.map(project => ({
-      value: project.id,
-      label: project.name
-    }))
-  ];
-
   const priorityOptions = [
     { value: 'low', label: 'Low Priority' },
     { value: 'medium', label: 'Medium Priority' },
     { value: 'high', label: 'High Priority' }
   ];
 
-  const assigneeOptions = [
-    { value: '1', label: 'John Manager' },
-    { value: '2', label: 'Jane Employee' }
-  ];
-
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-md w-full max-h-[90vh] overflow-y-auto">
+      <div className="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-700">
           <h2 className="text-xl font-semibold text-gray-900 dark:text-white">Create New Task</h2>
           <button
@@ -131,30 +120,21 @@ const CreateTaskModal: React.FC<CreateTaskModalProps> = ({ onClose, onTaskCreate
           </div>
 
           <Select
-            label="Project"
-            name="projectId"
-            value={formData.projectId}
-            onChange={handleChange}
-            options={projectOptions}
-            error={errors.projectId}
-          />
-
-          {user?.role === 'manager' && (
-            <Select
-              label="Assign To"
-              name="assignedTo"
-              value={formData.assignedTo}
-              onChange={handleChange}
-              options={assigneeOptions}
-            />
-          )}
-
-          <Select
             label="Priority"
             name="priority"
             value={formData.priority}
             onChange={handleChange}
             options={priorityOptions}
+          />
+
+          <Input
+            label="Start Date"
+            type="date"
+            name="startDate"
+            value={formData.startDate}
+            onChange={handleChange}
+            icon={<Calendar className="w-4 h-4" />}
+            error={errors.startDate}
           />
 
           <Input
